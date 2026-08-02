@@ -14,11 +14,40 @@ A lightweight Python script that scans SSH authentication logs for failed login 
 
 ## ⚙️ How It Works
 
-1. Reads the system's SSH auth log line by line.
-2. Matches lines containing `Failed password` using a regex that captures the username and source IP.
-3. Counts failed attempts per IP and collects the set of usernames each IP tried.
-4. Filters IPs whose attempt count meets or exceeds the threshold.
-5. Renders the results into an HTML table, sorted by most attempts first.
+⚙️ How It Works
+
+1. Read the log file line by line
+
+The script opens the SSH auth log (/var/log/secure or /var/log/auth.log) and scans every line for the substring Failed password, which is what sshd writes on every rejected login attempt.
+
+2. Extract the username and IP with a regex
+
+A line in the log typically looks like this:
+
+Jan 15 08:12:41 server sshd[24601]: Failed password for invalid user admin from 203.0.113.45 port 51422 ssh2
+
+The regex below pulls out the two pieces that matter — who they tried to log in as, and where the request came from:
+
+python
+FAILED_LOGIN_RE = re.compile(r"sshd\[\d+\]: Failed password for (?:invalid user )?(?P<user>\S+) from (?P<ip>[a-fA-F0-9\.:]+)")
+(?:invalid user )? — optionally matches the "invalid user" prefix, so it works whether the attacker guessed a real system account or a nonexistent one.
+(?P<user>\S+) — captures the username, e.g. admin.
+(?P<ip>[a-fA-F0-9\.:]+) — captures the source address, e.g. 203.0.113.45 (the character set also supports IPv6).
+
+3. Tally attempts per IP
+
+For every matching line, the script:
+
+Increments a counter for that IP (ip_counts)
+Adds the attempted username to a set for that IP (ip_users), so repeated attempts with the same username aren't duplicated
+
+4. Apply the threshold
+
+Once the whole file has been scanned, any IP whose total count is greater than or equal to THRESHOLD (default: 5) is considered a "flagged" brute-force source. IPs below the threshold are discarded — they're treated as normal noise (mistyped passwords, forgotten credentials, etc.).
+
+5. Render the HTML report
+
+The flagged IPs are sorted from most to least attempts and dropped into an HTML table showing the IP, attempt count, and every username that was tried. If no IPs crossed the threshold, the report just shows a clean "no suspicious activity" message instead of an empty table.
 
 ## 📋 Requirements
 
